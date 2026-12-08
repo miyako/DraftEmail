@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rasterize the original rectangle/polygon SVG and embed the PNG into a 64x64 SVG."""
+"""Produce the component icons from assets/icon-source.png (or the shape SVG)."""
 import argparse
 import base64
 import json
@@ -10,10 +10,42 @@ import xml.etree.ElementTree as ET
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def chunk(kind, payload):
     return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xffffffff)
+
+
+def normalize_raster(source):
+    """Accept a 1024x1024 8-bit RGBA PNG and emit it with a single IDAT chunk."""
+    if source[:8] != PNG_SIGNATURE:
+        raise ValueError("icon source is not a PNG file")
+    if struct.unpack(">IIBBBBB", source[16:29]) != (1024, 1024, 8, 6, 0, 0, 0):
+        raise ValueError("icon source must be a non-interlaced 1024x1024 8-bit RGBA PNG")
+    position = 8
+    kinds = []
+    header = b""
+    compressed = b""
+    while position < len(source):
+        length = struct.unpack(">I", source[position:position + 4])[0]
+        kind = source[position + 4:position + 8]
+        payload = source[position + 8:position + 8 + length]
+        checksum = struct.unpack(">I", source[position + 8 + length:position + 12 + length])[0]
+        if checksum != zlib.crc32(kind + payload) & 0xffffffff:
+            raise ValueError("icon source has a corrupt PNG chunk")
+        kinds.append(kind)
+        if kind == b"IHDR":
+            header = payload
+        elif kind == b"IDAT":
+            compressed += payload
+        position += length + 12
+    if position != len(source):
+        raise ValueError("icon source has trailing bytes")
+    if not kinds or kinds[0] != b"IHDR" or kinds[-1] != b"IEND" or set(kinds[1:-1]) != {b"IDAT"}:
+        raise ValueError("icon source must contain IHDR, one or more IDAT and IEND chunks")
+    return (PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", compressed)
+            + chunk(b"IEND", b""))
 
 
 def inside_polygon(x, y, points):
@@ -62,18 +94,28 @@ def render(source):
                 if hit:
                     color = rgba
             rows.extend(color)
-    return (b"\x89PNG\r\n\x1a\n"
+    return (PNG_SIGNATURE
             + chunk(b"IHDR", struct.pack(">IIBBBBB", 1024, 1024, 8, 6, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(bytes(rows), 9))
             + chunk(b"IEND", b""))
+
+
+def load_source(root):
+    """The raster artwork wins; the rectangle/polygon SVG stays as a fallback."""
+    raster = root / "assets" / "icon-source.png"
+    if raster.is_file():
+        return normalize_raster(raster.read_bytes())
+    vector = root / "assets" / "icon-source.svg"
+    if vector.is_file():
+        return render(vector.read_bytes())
+    raise ValueError("icon source is missing: assets/icon-source.png or assets/icon-source.svg")
 
 
 def generate(root, check=False):
     root = Path(root)
     config = json.loads((root / "template.json").read_text())
     directory = root / "component" / config["repository"] / "Resources"
-    source = (root / "assets" / "icon-source.svg").read_bytes()
-    png = render(source)
+    png = load_source(root)
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewport-fill-opacity="0">\n'
            '  <image x="0" y="0" width="64" height="64" xlink:href="data:image/png;base64,'
            + base64.b64encode(png).decode("ascii") + '"/>\n</svg>\n').encode("ascii")

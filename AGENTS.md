@@ -716,10 +716,12 @@ cross-build or optional skipped workflow as passed.
 
 ## 8. Icons, licensing and optional signing
 
-Edit original `assets/icon-source.svg` within the supported rectangle/polygon
-renderer; regenerate **both** Resources icons. `logo.png` is real RGBA PNG and
-`logo.svg` embeds its byte-identical PNG data URI: **PNG-in-SVG**, not the reverse.
-For arbitrary artwork use a pinned real SVG rasterizer. Never rename SVG to PNG.
+Edit the 1024x1024 RGBA artwork `assets/icon-source.png` (the
+rectangle/polygon `assets/icon-source.svg` remains the fallback for a simple
+vector icon) and regenerate **both** Resources icons. `logo.png` is real RGBA PNG
+and `logo.svg` embeds its byte-identical PNG data URI: **PNG-in-SVG**, not the
+reverse. For arbitrary SVG artwork use a pinned real rasterizer and commit the
+resulting 1024x1024 PNG source. Never rename SVG to PNG.
 
 The scaffold is MIT; retain its copyright/license. Review all bundled tools,
 static libraries and language runtimes separately and include required notices
