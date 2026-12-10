@@ -1,7 +1,7 @@
 #include "protocol.hpp"
 #include <iostream>
 #include <vector>
-constexpr auto kVersion = "0.1.6";
+constexpr auto kVersion = "0.1.7";
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
