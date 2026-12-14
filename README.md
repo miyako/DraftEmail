@@ -133,7 +133,9 @@ latest attempt, including failures; an old ZIP is not proof of that attempt.
 
 ## CI, package installation and publication
 
-Exactly two workflows are retained: **CI** and manual main-only **Publish**.
+Exactly three workflows are retained: **CI**, manual main-only **Publish** and
+the manual main-only **Windows signing canary** (`windows-signing.yml`, a
+non-publishing validation of the Windows Authenticode path).
 CI performs ordinary non-interactive validation without publishing. With the
 repository Actions variable `FOURD_ENABLED=true`, it additionally downloads
 the pinned free tool4d, compiles, and tests the unpacked compiled ZIP, retaining
@@ -161,7 +163,11 @@ creates a prefix-free `X.Y.Z` tag/release after the required final-package gates
 is controlled only by `release-policy.json`: an exact version entry requires
 signing/notarization; unlisted versions are unsigned. There is no Publish
 dispatch override. The planned first public release, `0.1.2`, requires Apple
-signing/notarization under this policy. The separate signed-test CI path is unchanged. See
+signing/notarization under this policy. The separate signed-test CI path is unchanged. Windows
+`draft-email-cli.exe` is signed unconditionally on every Publish through the
+pinned central Authenticode service (OIDC, no repository secret) and ships with
+its `draft-email-cli.exe.signing-evidence.json`; the central service's
+signing-policy allowlist must list this repository first. See
 AGENTS.md for the signing lifecycle. Do not copy
 credentials from another repository. No release or tag is required for
 development.
