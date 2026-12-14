@@ -181,30 +181,30 @@ class VerifySignedWindowsArtifactTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
 
     def test_layout_evidence_and_hashes_are_accepted(self):
-        evidence = signing._verify_artifact_files(self.root, self.expected)
+        evidence = signing._verify_artifact_files(self.root, self.expected, self.attempt)
         self.assertEqual(evidence["files"][0]["path"], "draft-email-cli.exe")
 
     def test_wrong_layout_is_rejected(self):
         (self.root / "extra.txt").write_text("surprise")
         with self.assertRaisesRegex(ValueError, "unexpected file layout"):
-            signing._verify_artifact_files(self.root, self.expected)
+            signing._verify_artifact_files(self.root, self.expected, self.attempt)
 
     def test_symlinked_payload_is_rejected(self):
         (self.root / "extra.txt").unlink(missing_ok=True)
         (self.root / "signed/draft-email-cli.exe").unlink()
         (self.root / "signed/draft-email-cli.exe").symlink_to("../original/draft-email-cli.exe")
         with self.assertRaisesRegex(ValueError, "symbolic link"):
-            signing._verify_artifact_files(self.root, self.expected)
+            signing._verify_artifact_files(self.root, self.expected, self.attempt)
 
     def test_modified_signed_bytes_are_rejected(self):
         (self.root / "signed/draft-email-cli.exe").write_bytes(self.signed + b"!")
         with self.assertRaisesRegex(ValueError, "Authenticode evidence failed verification"):
-            signing._verify_artifact_files(self.root, self.expected)
+            signing._verify_artifact_files(self.root, self.expected, self.attempt)
 
     def test_unsigned_equal_to_signed_is_rejected(self):
         (self.root / "signed/draft-email-cli.exe").write_bytes(self.original)
         with self.assertRaisesRegex(ValueError, "Authenticode evidence failed verification"):
-            signing._verify_artifact_files(self.root, self.expected)
+            signing._verify_artifact_files(self.root, self.expected, self.attempt)
 
     def test_wrong_publisher_or_non_timestamped_signature_is_rejected(self):
         for field, value in (("subject", "CN=Unexpected"), ("timestamped", False),
@@ -215,7 +215,7 @@ class VerifySignedWindowsArtifactTests(unittest.TestCase):
             (self.root / "evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
             with self.subTest(field=field), self.assertRaisesRegex(
                     ValueError, "Authenticode evidence failed verification"):
-                signing._verify_artifact_files(self.root, self.expected)
+                signing._verify_artifact_files(self.root, self.expected, self.attempt)
 
     def test_evidence_not_binding_the_caller_run_or_policy_is_rejected(self):
         for pointer, value in (
@@ -243,7 +243,7 @@ class VerifySignedWindowsArtifactTests(unittest.TestCase):
             (self.root / "evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
             with self.subTest(pointer=pointer), self.assertRaisesRegex(
                     ValueError, "evidence|executable"):
-                signing._verify_artifact_files(self.root, self.expected)
+                signing._verify_artifact_files(self.root, self.expected, self.attempt)
 
     def test_metadata_must_match_the_current_run_and_api(self):
         run = {
@@ -283,6 +283,78 @@ class VerifySignedWindowsArtifactTests(unittest.TestCase):
                 signing, "_get_json", side_effect=[run, artifact]):
             evidence = signing.verify_release_artifact(self.root)
         self.assertEqual(evidence["files"][0]["path"], "draft-email-cli.exe")
+
+    def test_failed_job_rerun_binds_the_sign_attempt_from_the_artifact_name(self):
+        """A failed-jobs rerun runs in a later attempt than the sign job."""
+        run = {
+            "id": int(self.run_id),
+            "run_attempt": 14,
+            "event": "workflow_dispatch",
+            "path": ".github/workflows/publish.yml",
+            "head_branch": "main",
+            "head_sha": self.commit,
+            "repository": {"id": int(signing.REPOSITORY_ID)},
+        }
+        artifact = {
+            "id": int(self.signed_artifact_id),
+            "expired": False,
+            "name": f"windows-signed-{self.run_id}-13",
+            "digest": f"sha256:{self.signed_digest}",
+            "workflow_run": {
+                "id": int(self.run_id),
+                "head_sha": self.commit,
+                "repository_id": int(signing.REPOSITORY_ID),
+            },
+        }
+        evidence = json.loads(json.dumps(self.evidence))
+        evidence["source"]["run_attempt"] = "13"
+        (self.root / "evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+        env = {
+            "GITHUB_RUN_ID": self.run_id,
+            "GITHUB_RUN_ATTEMPT": "14",
+            "GITHUB_SHA": self.commit,
+            "SIGNED_ARTIFACT_ID": self.signed_artifact_id,
+            "SIGNED_ARTIFACT_DIGEST": f"sha256:{self.signed_digest}",
+            "UNSIGNED_ARTIFACT_ID": self.unsigned_artifact_id,
+            "UNSIGNED_ARTIFACT_DIGEST": f"sha256:{self.unsigned_digest}",
+            "GITHUB_REPOSITORY": signing.REPOSITORY,
+            "GITHUB_WORKFLOW_REF": signing.CALLER_WORKFLOW,
+            "GH_TOKEN": "token",
+            "GITHUB_API_URL": "https://api.example.com",
+        }
+        with patch.dict(os.environ, env, clear=False), patch.object(
+                signing, "_get_json", side_effect=[run, artifact]):
+            evidence = signing.verify_release_artifact(self.root)
+        self.assertEqual(evidence["source"]["run_attempt"], "13")
+
+    def test_name_attempt_must_match_the_evidence_source_attempt(self):
+        for name in (
+            f"windows-signed-{self.run_id}",  # missing attempt
+            f"windows-signed-999-{self.attempt}",  # foreign run id
+        ):
+            artifact = {
+                "id": int(self.signed_artifact_id),
+                "expired": False,
+                "name": name,
+                "digest": f"sha256:{self.signed_digest}",
+                "workflow_run": {
+                    "id": int(self.run_id),
+                    "head_sha": self.commit,
+                    "repository_id": int(signing.REPOSITORY_ID),
+                },
+            }
+            with self.subTest(name=name), self.assertRaisesRegex(
+                    ValueError, "reusable-workflow output"):
+                signing._verify_artifact_metadata(artifact, self.expected)
+
+    def test_files_reject_evidence_from_a_different_attempt_than_the_name(self):
+        evidence = json.loads(json.dumps(self.evidence))
+        evidence["source"]["run_attempt"] = "9"
+        (self.root / "evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "does not bind"):
+            signing._verify_artifact_files(self.root, self.expected, "2")
+        evidence = signing._verify_artifact_files(self.root, self.expected, "9")
+        self.assertEqual(evidence["source"]["run_attempt"], "9")
 
     def test_wrong_caller_workflow_or_repository_fails_closed(self):
         env = {

@@ -80,11 +80,14 @@ def _verify_artifact_metadata(artifact, expected):
     ):
         _fail("Signed artifact metadata is malformed")
     workflow_run = artifact.get("workflow_run") or {}
+    match = re.fullmatch(
+        rf"windows-signed-{re.escape(expected['run_id'])}-([1-9][0-9]*)",
+        str(artifact.get("name", "")),
+    )
     if (
-        str(artifact.get("id")) != expected["artifact_id"]
+        match is None
+        or str(artifact.get("id")) != expected["artifact_id"]
         or artifact.get("expired")
-        or artifact.get("name")
-        != f"windows-signed-{expected['run_id']}-{expected['run_attempt']}"
         or _normalize_digest(artifact.get("digest"))
         != _normalize_digest(expected["artifact_digest"])
         or str(workflow_run.get("id")) != expected["run_id"]
@@ -92,6 +95,11 @@ def _verify_artifact_metadata(artifact, expected):
         or str(workflow_run.get("repository_id")) != REPOSITORY_ID
     ):
         _fail("Signed artifact metadata does not match this run and reusable-workflow output")
+    # The artifact stays bound to this run, its digest and head SHA. Its upload
+    # attempt may predate the current attempt: on a failed-jobs rerun the
+    # successful sign job is not re-executed. The evidence must record exactly
+    # the attempt encoded in the artifact name, which is checked below.
+    return match.group(1)
 
 
 def _is_pe(data):
@@ -105,7 +113,7 @@ def _is_pe(data):
     return machine == 0x8664 and optional_magic == 0x20B
 
 
-def _verify_artifact_files(root, expected):
+def _verify_artifact_files(root, expected, sign_attempt):
     root = Path(root)
     if not root.is_dir():
         _fail("Signed artifact download directory is missing")
@@ -134,7 +142,7 @@ def _verify_artifact_files(root, expected):
         or source.get("event") != "workflow_dispatch"
         or source.get("commit") != expected["head_sha"]
         or str(source.get("run_id")) != expected["run_id"]
-        or str(source.get("run_attempt")) != expected["run_attempt"]
+        or str(source.get("run_attempt")) != sign_attempt
         or str(source.get("artifact_id")) != expected["unsigned_artifact_id"]
         or _normalize_digest(source.get("artifact_sha256"))
         != _normalize_digest(expected["unsigned_artifact_digest"])
@@ -202,8 +210,8 @@ def verify_release_artifact(work):
         token,
         f"/repos/{REPOSITORY}/actions/artifacts/{expected['artifact_id']}",
     )
-    _verify_artifact_metadata(artifact, expected)
-    return _verify_artifact_files(work, expected)
+    sign_attempt = _verify_artifact_metadata(artifact, expected)
+    return _verify_artifact_files(work, expected, sign_attempt)
 
 
 def main():
