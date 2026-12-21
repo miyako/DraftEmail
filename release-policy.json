@@ -1,4 +1,8 @@
 {
   "schema": 1,
-  "apple_notarized_versions": ["0.1.1", "0.1.2"]
+  "apple_notarized_versions": [
+    "0.1.1",
+    "0.1.2",
+    "0.1.10"
+  ]
 }
