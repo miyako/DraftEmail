@@ -117,6 +117,11 @@ python3 scripts/test_4d.py --root . \
   --component build/release-test/DraftEmail.4dbase
 ```
 
+For tool4d 20.8, the compiled-package host check stages an exact-byte runtime
+view of the archived `.4DZ`, `Resources/`, and `Libraries/` adjacent in
+`Components/`. The helper verifies file inventories and bytes; the release ZIP
+and verification inventory remain strictly `Contents/`.
+
 Assembly and packaging require **all three current native artifacts and
 manifests**. A local macOS build alone cannot produce an accepted cross-platform
 ZIP. The source and final compiled host fixtures exercise capabilities,
