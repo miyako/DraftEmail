@@ -171,7 +171,7 @@ class ReleaseRefTests(unittest.TestCase):
         self.assertIn("ref: main", release)
         self.assertIn("bump_release.py apply", release)
         self.assertIn("release_tag: ${{ steps.version.outputs.tag }}", release)
-        self.assertIn('scripts/bump_release.py next --mode "$MODE"', release)
+        self.assertIn('scripts/bump_info_plist.py --mode "$MODE"', release)
         self.assertNotIn('v${{ steps.version.outputs', release)
         self.assertIn('output.write("RELEASE_TAG=" + version + "\\n")', ci)
         self.assertNotIn('output.write("RELEASE_TAG=v', ci)
