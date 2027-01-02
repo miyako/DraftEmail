@@ -1,6 +1,6 @@
 {
   "name": "DraftEmail",
-  "version": "21.0.1",
+  "version": "21.0.2",
   "private": true,
   "description": "Interactive plain-text email composition with attachments using Apple Mail and Windows Simple MAPI; never automatic sending",
   "license": "MIT",
